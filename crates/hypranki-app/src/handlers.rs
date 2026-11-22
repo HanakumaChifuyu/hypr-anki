@@ -15,7 +15,7 @@ pub mod card_handler;
 pub mod deck_handler;
 pub mod note_type_handler;
 
-fn openapi() -> utoipa::openapi::OpenApi {
+pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = deck_handler::ApiDoc::openapi();
     doc.merge(card_handler::ApiDoc::openapi());
     doc.merge(note_type_handler::ApiDoc::openapi());

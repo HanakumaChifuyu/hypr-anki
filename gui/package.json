@@ -20,7 +20,9 @@
     "lint:fix": "oxlint --fix && oxfmt --write && pnpm format",
     "format": "prettier --write src",
     "format:check": "prettier --check src",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "api:export": "cargo run --manifest-path ../Cargo.toml -p hypranki-app --bin export_openapi -- openapi.json",
+    "api:gen": "pnpm api:export && openapi-typescript openapi.json -o src/renderer/api/schema.d.ts && oxfmt --write openapi.json && prettier --write src/renderer/api"
   },
   "devEngines": {
     "packageManager": "pnpm@11.21.0"
@@ -46,6 +48,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.0",
     "electron": "45.2.1",
+    "openapi-typescript": "^7.13.0",
     "oxfmt": "^0.41.0",
     "oxlint": "^1.90.0",
     "tailwindcss": "^4.3.3",
@@ -57,6 +60,7 @@
     "@tanstack/react-router": "^1.170.46",
     "@tanstack/react-router-devtools": "^1.167.2",
     "electron-squirrel-startup": "^1.0.1",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-arborist": "^4.0.1",
     "react-dnd": "^16.0.1",
