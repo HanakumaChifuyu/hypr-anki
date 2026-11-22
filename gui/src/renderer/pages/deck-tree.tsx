@@ -108,7 +108,7 @@ function DeckTree({
             </span>
           )}
         </div>
-        <div className="min-h-0 flex-1 pt-2 pl-1.5">
+        <div className="min-h-0 flex-1 px-1.5 pt-2">
           {result === null ? (
             <p role="status" className="px-2 text-xs text-zinc-400">
               正在加载牌组…
@@ -194,15 +194,15 @@ function DeckNodeRaw({ node, style }: NodeRendererProps<DeckNode>) {
 
   return (
     <div
-      style={style}
-      className={`group pl-0.5 relative flex h-[30px] min-w-0 items-center gap-1 rounded-md pr-2
+      style={{ ...style, paddingLeft: (Number(style.paddingLeft) || 0) + 8 }}
+      className={`group relative flex h-[30px] min-w-0 items-center gap-1 rounded-md pr-2
         font-app text-[13px] leading-none transition-colors motion-reduce:transition-none
-        ${node.isSelected ? 'bg-sky-400/10 text-sky-100 ring-1 ring-inset ring-sky-300/15' : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200'}`}
+        ${node.isSelected ? 'bg-white/10 text-zinc-100 ring-1 ring-inset ring-white/10' : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200'}`}
     >
       {isFolder ? (
         <button
           type="button"
-          className="flex size-5 shrink-0 items-center justify-center rounded text-zinc-500 outline-none focus-visible:outline-2 focus-visible:outline-sky-300"
+          className={`flex size-5 shrink-0 items-center justify-center rounded outline-none focus-visible:outline-2 focus-visible:outline-zinc-300 ${node.isSelected ? 'text-zinc-300' : 'text-zinc-500'}`}
           aria-label={node.isOpen ? '收起子牌组' : '展开子牌组'}
           aria-expanded={node.isOpen}
           onClick={(event) => {
@@ -227,7 +227,7 @@ function DeckNodeRaw({ node, style }: NodeRendererProps<DeckNode>) {
       ) : (
         <span className="flex size-5 shrink-0 items-center justify-center">
           <Icon
-            className={`size-3.5 ${node.isSelected ? 'text-sky-300/80' : 'text-zinc-500'}`}
+            className={`size-3.5 ${node.isSelected ? 'text-zinc-300' : 'text-zinc-500'}`}
           >
             <rect x="5" y="5" width="15" height="16" rx="2" />
             <path d="M16 2H4a2 2 0 0 0-2 2v12" />
