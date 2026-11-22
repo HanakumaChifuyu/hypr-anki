@@ -4,6 +4,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tower_http::cors::CorsLayer;
 
 use crate::service::ServiceState;
 
@@ -27,7 +28,7 @@ pub struct AppHandler;
 
 impl AppHandler {
     fn router(services: ServiceState) -> Router {
-        Router::new()
+        let router = Router::new()
             .nest("/deck", deck_handler::DeckHandler::router())
             .nest("/card", card_handler::CardHandler::router())
             .nest("/note-type", note_type_handler::NoteTypeHandler::router())
@@ -41,7 +42,12 @@ impl AppHandler {
                     )
                 }),
             )
-            .merge(Scalar::with_url("/scalar", openapi()))
+            .merge(Scalar::with_url("/scalar", openapi()));
+
+        #[cfg(debug_assertions)]
+        let router = router.layer(CorsLayer::permissive());
+
+        router
     }
 
     /// 启动所有handler
@@ -65,6 +71,26 @@ mod tests {
     use hypranki_storage::{db::pool::SqlitePool, repository::deck::DeckRepository};
     use std::sync::Arc;
     use tower::ServiceExt;
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn deck_list_allows_cross_origin_requests_in_debug_builds() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = SqlitePool::new(dir.path().join("cors.db")).await.unwrap();
+        pool.initialize_database().await.unwrap();
+        let response = AppHandler::router(ServiceState::from_pool(pool))
+            .oneshot(
+                Request::builder()
+                    .uri("/deck/list")
+                    .header(header::ORIGIN, "http://localhost:5173")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    }
 
     #[tokio::test]
     async fn serves_scalar_and_complete_openapi() {

@@ -22,6 +22,7 @@ thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tracing-appender = "0.2.5"
+tower-http = { version = "0.7.1", features = ["cors"] }
 
 [lints]
 workspace = true

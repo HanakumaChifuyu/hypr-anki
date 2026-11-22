@@ -55,13 +55,13 @@ export async function unwrap<
 ): Promise<UnwrappedData<FetchResponse<T, Options, Media>['data']>> {
   const { data, error, response } = await request;
   if (error !== undefined) {
-    const message = isApiErrorBody(error)
-      ? error.message
-      : `请求失败 (${response.status})`;
+    const body: ApiErrorBody | undefined = isApiErrorBody(error)
+      ? error
+      : undefined;
     throw new ApiError(
       response.status,
-      message,
-      isApiErrorBody(error) ? error : undefined,
+      body?.message ?? `请求失败 (${response.status})`,
+      body,
     );
   }
   return data as UnwrappedData<FetchResponse<T, Options, Media>['data']>;

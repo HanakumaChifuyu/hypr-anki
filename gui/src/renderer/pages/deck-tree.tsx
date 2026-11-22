@@ -2,10 +2,11 @@ import React, {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
+import { ApiError, apiClient, unwrap } from '../api/client';
+import type { Deck as ApiDeck } from '../api/types';
 import { Icon } from '../component/Icon';
 import {
   Panel,
@@ -56,7 +57,32 @@ function DeckTree({
   treeRef: React.RefObject<PanelImperativeHandle | null>;
   onCollapsedChange: (collapsed: boolean) => void;
 }) {
-  const deckNodeTree = useMemo(() => createDebugDeckTree(), []);
+  const [result, setResult] = useState<DeckNodeTree | Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadDecks() {
+      try {
+        const decks = await unwrap(
+          apiClient.GET('/deck/list', { signal: controller.signal }),
+        );
+        if (!controller.signal.aborted) {
+          setResult(DeckNodeTree.buildTree(decks));
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setResult(
+            error instanceof ApiError ? error : new Error('无法获取牌组列表'),
+          );
+        }
+      }
+    }
+
+    void loadDecks();
+    return () => controller.abort();
+  }, [attempt]);
 
   return (
     <Panel
@@ -76,12 +102,38 @@ function DeckTree({
           <span className="text-xs font-medium tracking-wide text-zinc-300">
             牌组
           </span>
-          <span className="ml-auto rounded bg-white/5 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-500">
-            {deckNodeTree.root.length}
-          </span>
+          {result instanceof DeckNodeTree && (
+            <span className="ml-auto rounded bg-white/5 px-1.5 py-0.5 text-[10px] tabular-nums text-zinc-500">
+              {result.root.length}
+            </span>
+          )}
         </div>
         <div className="min-h-0 flex-1 pt-2 pl-1.5">
-          <DeckTreeView deckNodeTree={deckNodeTree} />
+          {result === null ? (
+            <p role="status" className="px-2 text-xs text-zinc-400">
+              正在加载牌组…
+            </p>
+          ) : result instanceof Error ? (
+            <div className="space-y-2 px-2 text-xs text-zinc-400">
+              <p role="alert">{result.message}</p>
+              <button
+                type="button"
+                className="rounded bg-white/5 px-2 py-1 hover:bg-white/10"
+                onClick={() => {
+                  setResult(null);
+                  setAttempt((value) => value + 1);
+                }}
+              >
+                重试
+              </button>
+            </div>
+          ) : result.root.length === 0 ? (
+            <p role="status" className="px-2 text-xs text-zinc-400">
+              暂无牌组
+            </p>
+          ) : (
+            <DeckTreeView deckNodeTree={result} />
+          )}
         </div>
       </div>
     </Panel>
@@ -223,14 +275,7 @@ function DeckContent() {
   );
 }
 
-class RawDeck {
-  constructor(
-    public id: number,
-    public name: string,
-    public parent: number | null,
-    public folder: boolean,
-  ) {}
-}
+type RawDeck = Pick<ApiDeck, 'id' | 'name' | 'parent_id' | 'folder'>;
 
 type DeckNode =
   | {
@@ -261,7 +306,7 @@ class DeckNodeTree {
 
     // 数据合法性由后端保证，这里只组装父子关系。
     for (const node of nodes.values()) {
-      const parentId = node.data.parent;
+      const parentId = node.data.parent_id ?? null;
       if (parentId === null) {
         roots.push(node);
         continue;
@@ -274,77 +319,15 @@ class DeckNodeTree {
   }
 }
 
-// 调试数据：同时覆盖长列表、深层嵌套和超长名称。
-function createDebugDeckTree(): DeckNodeTree {
-  const decks: RawDeck[] = [];
-  const subjects = ['英语', '日语', '计算机科学', '数学', '历史', '医学'];
-  let nextId = 1;
-
-  for (const subject of subjects) {
-    const rootId = nextId++;
-    decks.push(
-      new RawDeck(rootId, `${subject} · 学习资料与长期复习计划`, null, true),
-    );
-
-    for (let chapter = 1; chapter <= 8; chapter++) {
-      const chapterId = nextId++;
-      decks.push(
-        new RawDeck(
-          chapterId,
-          `第 ${chapter} 章 · ${subject}基础知识与重点难点整理`,
-          rootId,
-          true,
-        ),
-      );
-
-      for (let section = 1; section <= 4; section++) {
-        const sectionId = nextId++;
-        decks.push(
-          new RawDeck(
-            sectionId,
-            `${chapter}.${section} · 这是一条用于测试侧栏文字截断与悬浮提示的超长牌组名称 — Long deck name for overflow debugging`,
-            chapterId,
-            chapter === 1 && section === 1,
-          ),
-        );
-
-        // 第一条分支延伸至 10 层，方便观察连续缩进。
-        if (chapter === 1 && section === 1) {
-          let parentId = sectionId;
-          for (let depth = 4; depth <= 10; depth++) {
-            const id = nextId++;
-            decks.push(
-              new RawDeck(
-                id,
-                `第 ${depth} 层 · ${subject}嵌套牌组 / Nested deck level ${depth}`,
-                parentId,
-                depth < 10,
-              ),
-            );
-            parentId = id;
-          }
-        }
-      }
-    }
-
-    decks.push(new RawDeck(nextId++, `${subject} · 空文件夹`, rootId, true));
-    decks.push(
-      new RawDeck(nextId++, `${subject} · 综合复习牌组`, rootId, false),
-    );
-  }
-
-  return DeckNodeTree.buildTree(decks);
-}
-
 if (import.meta.vitest) {
   const { test, expect } = import.meta.vitest;
 
   test('builds unordered records and preserves sibling order', () => {
-    const records = [
-      new RawDeck(3, 'First deck', 1, false),
-      new RawDeck(2, 'Empty folder', 1, true),
-      new RawDeck(1, 'Root', null, true),
-      new RawDeck(4, 'Root deck', null, false),
+    const records: RawDeck[] = [
+      { id: 3, name: 'First deck', parent_id: 1, folder: false },
+      { id: 2, name: 'Empty folder', parent_id: 1, folder: true },
+      { id: 1, name: 'Root', parent_id: null, folder: true },
+      { id: 4, name: 'Root deck', folder: false },
     ];
     const tree = DeckNodeTree.buildTree(records);
     expect(tree.root.map((node) => node.data.id)).toEqual([1, 4]);
@@ -357,8 +340,7 @@ if (import.meta.vitest) {
     expect(records[0].folder).toBe(false);
   });
 
-  test('accepts empty input and the debug fixture', () => {
+  test('accepts empty input', () => {
     expect(DeckNodeTree.buildTree([]).root).toEqual([]);
-    expect(createDebugDeckTree().root).toHaveLength(6);
   });
 }
