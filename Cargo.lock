@@ -826,10 +826,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
- "tempfile",
  "thiserror",
  "tokio",
- "tower",
  "tower-http",
  "tracing",
  "tracing-appender",
@@ -848,9 +846,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sqlx",
- "tempfile",
  "thiserror",
- "tokio",
  "utoipa",
 ]
 

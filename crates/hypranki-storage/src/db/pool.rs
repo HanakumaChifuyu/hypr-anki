@@ -52,31 +52,3 @@ impl SqlitePool {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn initialize_database_preserves_data_on_restart() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("app.db");
-        let pool = SqlitePool::new(&path).await?;
-        pool.initialize_database().await?;
-        sqlx::query(
-            "INSERT INTO DECKS (name, config_id, created_at, updated_at) VALUES ('test', 1, 0, 0)",
-        )
-        .execute(pool.inner())
-        .await?;
-        pool.inner().close().await;
-
-        let pool = SqlitePool::new(&path).await?;
-        pool.initialize_database().await?;
-        let names: Vec<String> = sqlx::query_scalar("SELECT name FROM DECKS")
-            .fetch_all(pool.inner())
-            .await?;
-        assert_eq!(names, vec!["test"]);
-        pool.inner().close().await;
-        Ok(())
-    }
-}

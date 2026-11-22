@@ -12,7 +12,6 @@ anyhow = "1.0.104"
 directories = "6.0.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-tempfile = "3.27.0"
 tokio = { version = "1.53.2", features = ["full"] }
 hypranki-storage.workspace = true
 hypranki-service.workspace = true
@@ -26,6 +25,3 @@ tower-http = { version = "0.7.1", features = ["cors"] }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-tower = { version = "0.5", features = ["util"] }
