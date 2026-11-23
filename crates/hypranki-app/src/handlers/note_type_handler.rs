@@ -1,5 +1,5 @@
+use super::RequestState;
 use super::app_error::AppError;
-use crate::service::ServiceState;
 use axum::{
     Json, Router,
     extract::{
@@ -9,7 +9,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use hypranki_service::services::note_type::{NoteTypeError, UpdateNoteType};
+use hypranki_service::services::note_type::{NoteTypeError, NoteTypeService, UpdateNoteType};
 use hypranki_storage::models::note::{CreateNoteType, NoteType};
 use tracing::{info, warn};
 
@@ -22,7 +22,7 @@ struct NoteTypeErrorResponse {
 pub struct NoteTypeHandler;
 
 impl NoteTypeHandler {
-    pub fn router() -> Router<ServiceState> {
+    pub fn router() -> Router<RequestState> {
         Router::new()
             .route("/", post(create_type))
             .route("/list", get(list_types))
@@ -86,13 +86,12 @@ responses((status = 201, description = "创建成功", body = NoteType),
 #[tracing::instrument(name = "创建笔记类型", skip_all, fields(method = "POST", path = %uri.path()))]
 async fn create_type(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     body: Result<Json<CreateNoteType>, JsonRejection>,
 ) -> Result<(StatusCode, Json<NoteType>), AppError> {
     let input = NoteTypeHandler::body(body)?;
-    let result = state
-        .note_type_service
-        .create_type(&input)
+    let mut conn = state.acquire().await?;
+    let result = NoteTypeService::create_type(&mut conn, &input)
         .await
         .map_err(NoteTypeHandler::service_error)?;
     info!(status = 201, "创建笔记类型成功");
@@ -105,11 +104,10 @@ responses((status = 200, description = "按创建顺序返回全部类型", body
 #[tracing::instrument(name = "查询笔记类型列表", skip_all, fields(method = "GET", path = %uri.path()))]
 async fn list_types(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
 ) -> Result<Json<Vec<NoteType>>, AppError> {
-    let result = state
-        .note_type_service
-        .list_types()
+    let mut conn = state.acquire().await?;
+    let result = NoteTypeService::list_types(&mut conn)
         .await
         .map_err(NoteTypeHandler::service_error)?;
     info!(status = 200, count = result.len(), "查询笔记类型列表成功");
@@ -125,13 +123,12 @@ responses((status = 200, description = "查询成功", body = NoteType),
 #[tracing::instrument(name = "查询笔记类型详情", skip_all, fields(method = "GET", path = %uri.path()))]
 async fn get_type(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
 ) -> Result<Json<NoteType>, AppError> {
     let id = NoteTypeHandler::id(path)?;
-    let result = state
-        .note_type_service
-        .get_type(id)
+    let mut conn = state.acquire().await?;
+    let result = NoteTypeService::get_type(&mut conn, id)
         .await
         .map_err(NoteTypeHandler::service_error)?;
     info!(status = 200, "查询笔记类型详情成功");
@@ -149,15 +146,14 @@ responses((status = 200, description = "更新成功", body = NoteType),
 #[tracing::instrument(name = "更新笔记类型", skip_all, fields(method = "PATCH", path = %uri.path()))]
 async fn update_type(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
     body: Result<Json<UpdateNoteType>, JsonRejection>,
 ) -> Result<Json<NoteType>, AppError> {
     let id = NoteTypeHandler::id(path)?;
     let input = NoteTypeHandler::body(body)?;
-    let result = state
-        .note_type_service
-        .update_type(id, &input)
+    let mut conn = state.acquire().await?;
+    let result = NoteTypeService::update_type(&mut conn, id, &input)
         .await
         .map_err(NoteTypeHandler::service_error)?;
     info!(status = 200, "更新笔记类型成功");
@@ -173,13 +169,12 @@ responses((status = 204, description = "删除成功"),
 #[tracing::instrument(name = "删除笔记类型", skip_all, fields(method = "DELETE", path = %uri.path()))]
 async fn delete_type(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
 ) -> Result<StatusCode, AppError> {
     let id = NoteTypeHandler::id(path)?;
-    state
-        .note_type_service
-        .delete_type(id)
+    let mut conn = state.acquire().await?;
+    NoteTypeService::delete_type(&mut conn, id)
         .await
         .map_err(NoteTypeHandler::service_error)?;
     info!(status = 204, "删除笔记类型成功");

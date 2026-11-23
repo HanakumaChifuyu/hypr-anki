@@ -5,13 +5,13 @@ use axum::extract::{
 use axum::http::StatusCode;
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
-use hypranki_service::services::deck::{DeckNotFound, DeckValidationError};
+use hypranki_service::services::deck::{DeckNotFound, DeckService, DeckValidationError};
 use hypranki_storage::models::deck::{CreateDeck, Deck, UpdateDeck};
 use serde::Deserialize;
 use tracing::{info, warn};
 
+use super::RequestState;
 use super::app_error::AppError;
-use crate::service::ServiceState;
 
 #[derive(Deserialize, utoipa::ToSchema)]
 struct RenameDeck {
@@ -46,7 +46,7 @@ pub struct ApiDoc;
 pub struct DeckHandler;
 
 impl DeckHandler {
-    pub fn router() -> Router<ServiceState> {
+    pub fn router() -> Router<RequestState> {
         Router::new()
             .route("/list", get(list_deck))
             .route("/", post(create_deck))
@@ -98,13 +98,12 @@ impl DeckHandler {
 #[tracing::instrument(name = "查询牌组列表", skip_all, fields(method = "GET", path = %uri.path()))]
 async fn list_deck(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
 ) -> Result<Json<Vec<Deck>>, AppError> {
     info!("开始查询牌组列表");
     // 无用户输入的查询失败意味着数据库或已有树数据异常。
-    let decks = state
-        .deck_service
-        .list()
+    let mut conn = state.acquire().await?;
+    let decks = DeckService::list(&mut conn)
         .await
         .map_err(AppError::InternalError)?;
     info!(status = 200, count = decks.len(), "查询牌组列表成功");
@@ -120,13 +119,12 @@ async fn list_deck(
 #[tracing::instrument(name = "查询单个牌组", skip_all, fields(method = "GET", path = %uri.path()))]
 async fn get_deck(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
 ) -> Result<Json<Deck>, AppError> {
     let id = DeckHandler::id(path)?;
-    let deck = state
-        .deck_service
-        .get(id)
+    let mut conn = state.acquire().await?;
+    let deck = DeckService::get(&mut conn, id)
         .await
         .map_err(DeckHandler::service_error)?;
     info!(status = 200, id, "查询牌组成功");
@@ -141,13 +139,12 @@ async fn get_deck(
 #[tracing::instrument(name = "创建牌组", skip_all, fields(method = "POST", path = %uri.path()))]
 async fn create_deck(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     body: Result<Json<CreateDeck>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Deck>), AppError> {
     let input = DeckHandler::body(body)?;
-    let deck = state
-        .deck_service
-        .create(&input)
+    let mut conn = state.acquire().await?;
+    let deck = DeckService::create(&mut conn, &input)
         .await
         .map_err(DeckHandler::service_error)?;
     info!(status = 201, id = deck.id, "创建牌组成功");
@@ -164,15 +161,14 @@ async fn create_deck(
 #[tracing::instrument(name = "更新牌组", skip_all, fields(method = "PATCH", path = %uri.path()))]
 async fn update_deck(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
     body: Result<Json<UpdateDeck>, JsonRejection>,
 ) -> Result<Json<Deck>, AppError> {
     let id = DeckHandler::id(path)?;
     let input = DeckHandler::body(body)?;
-    let deck = state
-        .deck_service
-        .update(id, &input)
+    let mut conn = state.acquire().await?;
+    let deck = DeckService::update(&mut conn, id, &input)
         .await
         .map_err(DeckHandler::service_error)?;
     info!(status = 200, id, "更新牌组成功");
@@ -189,15 +185,14 @@ async fn update_deck(
 #[tracing::instrument(name = "重命名牌组", skip_all, fields(method = "PATCH", path = %uri.path()))]
 async fn rename_deck(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
     body: Result<Json<RenameDeck>, JsonRejection>,
 ) -> Result<Json<Deck>, AppError> {
     let id = DeckHandler::id(path)?;
     let input = DeckHandler::body(body)?;
-    let deck = state
-        .deck_service
-        .rename(id, input.name)
+    let mut conn = state.acquire().await?;
+    let deck = DeckService::rename(&mut conn, id, input.name)
         .await
         .map_err(DeckHandler::service_error)?;
     info!(status = 200, id, "重命名牌组成功");
@@ -214,16 +209,15 @@ async fn rename_deck(
 #[tracing::instrument(name = "移动牌组子树", skip_all, fields(method = "PATCH", path = %uri.path()))]
 async fn move_deck(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
     body: Result<Json<MoveDeck>, JsonRejection>,
 ) -> Result<Json<Deck>, AppError> {
     let id = DeckHandler::id(path)?;
     let input = DeckHandler::body(body)?;
     let parent_id = input.parent_id;
-    let deck = state
-        .deck_service
-        .move_to(id, parent_id)
+    let mut conn = state.acquire().await?;
+    let deck = DeckService::move_to(&mut conn, id, parent_id)
         .await
         .map_err(DeckHandler::service_error)?;
     info!(status = 200, id, ?parent_id, "移动牌组成功");
@@ -239,13 +233,12 @@ async fn move_deck(
 #[tracing::instrument(name = "删除牌组子树", skip_all, fields(method = "DELETE", path = %uri.path()))]
 async fn delete_subtree(
     OriginalUri(uri): OriginalUri,
-    State(state): State<ServiceState>,
+    State(state): State<RequestState>,
     path: Result<Path<i64>, PathRejection>,
 ) -> Result<Json<Vec<i64>>, AppError> {
     let id = DeckHandler::id(path)?;
-    let deleted = state
-        .deck_service
-        .delete_subtree(id)
+    let mut conn = state.acquire().await?;
+    let deleted = DeckService::delete_subtree(&mut conn, id)
         .await
         .map_err(DeckHandler::service_error)?;
     info!(status = 200, id, count = deleted.len(), "删除牌组子树成功");

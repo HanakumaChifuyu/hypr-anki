@@ -6,7 +6,10 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tower_http::cors::CorsLayer;
 
-use crate::service::ServiceState;
+use hypranki_storage::db::pool::SqlitePool;
+use sqlx::{Sqlite, pool::PoolConnection};
+
+use self::app_error::AppError;
 
 use utoipa::OpenApi;
 use utoipa_scalar::{Scalar, Servable};
@@ -20,19 +23,39 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = deck_handler::ApiDoc::openapi();
     doc.merge(card_handler::ApiDoc::openapi());
     doc.merge(note_type_handler::ApiDoc::openapi());
-    doc.info.description = Some("牌组、卡片、笔记类型管理与 FSRS 复习接口".into());
+    doc.info.description = Some("牌组、卡片和笔记类型管理接口".into());
     doc
+}
+
+#[derive(Clone)]
+pub struct RequestState {
+    pool: SqlitePool,
+}
+
+impl RequestState {
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+
+    async fn acquire(&self) -> Result<PoolConnection<Sqlite>, AppError> {
+        Ok(self
+            .pool
+            .inner()
+            .acquire()
+            .await
+            .map_err(anyhow::Error::from)?)
+    }
 }
 
 pub struct AppHandler;
 
 impl AppHandler {
-    fn router(services: ServiceState) -> Router {
+    fn router(state: RequestState) -> Router {
         let router = Router::new()
             .nest("/deck", deck_handler::DeckHandler::router())
             .nest("/card", card_handler::CardHandler::router())
             .nest("/note-type", note_type_handler::NoteTypeHandler::router())
-            .with_state(services)
+            .with_state(state)
             .route(
                 "/api-docs/openapi.json",
                 get(|| async {
@@ -51,9 +74,9 @@ impl AppHandler {
     }
 
     /// 启动所有handler
-    pub async fn launcher(listenadd: impl AsRef<str>, services: ServiceState) -> Result<()> {
+    pub async fn launcher(listenadd: impl AsRef<str>, state: RequestState) -> Result<()> {
         let listener = TcpListener::bind(listenadd.as_ref()).await?;
-        let routers = AppHandler::router(services);
+        let routers = AppHandler::router(state);
         axum::serve(listener, routers).await?;
 
         Ok(())

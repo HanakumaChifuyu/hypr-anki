@@ -13,10 +13,7 @@ export type MoveDeck = ApiSchemas['MoveDeck'];
 export type Card = ApiSchemas['Card'];
 export type CardDetails = ApiSchemas['CardDetails'];
 export type CardPage = ApiSchemas['CardPage'];
-export type CardReview = ApiSchemas['CardReview'];
 export type CreateCardInput = ApiSchemas['CreateCardInput'];
-export type ReviewAnswer = ApiSchemas['ReviewAnswer'];
-export type ReviewResult = ApiSchemas['ReviewResult'];
 export type StoredMemoryState = ApiSchemas['StoredMemoryState'];
 
 export type Field = ApiSchemas['Field'];

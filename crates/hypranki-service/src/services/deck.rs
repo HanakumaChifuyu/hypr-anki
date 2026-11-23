@@ -1,9 +1,10 @@
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use hypranki_storage::models::deck::{CreateDeck, Deck, UpdateDeck};
 use hypranki_storage::repository::deck::DeckRepository;
+
+use sqlx::{Connection, SqliteConnection};
 
 #[derive(Debug, thiserror::Error)]
 #[error("牌组 {0} 不存在")]
@@ -33,34 +34,27 @@ impl DeckValidationError {
 }
 
 #[derive(Debug, Clone)]
-pub struct DeckService {
-    deck_repo: Arc<DeckRepository>,
-}
+pub struct DeckService;
 
 impl DeckService {
-    pub fn new(deck_repo: Arc<DeckRepository>) -> Self {
-        Self { deck_repo }
-    }
-
     /// 从数据库获取完整树快照，按先序排列；前端用 parent_id 组装树。
-    pub async fn list(&self) -> Result<Vec<Deck>> {
-        let mut decks = self.deck_repo.find_all().await?;
+    pub async fn list(conn: &mut SqliteConnection) -> Result<Vec<Deck>> {
+        let mut decks = DeckRepository::find_all(conn).await?;
         Self::sort_preorder(&mut decks)?;
         Ok(decks)
     }
 
-    pub async fn get(&self, id: i64) -> Result<Deck> {
-        self.deck_repo
-            .find_by_id(id)
+    pub async fn get(conn: &mut SqliteConnection, id: i64) -> Result<Deck> {
+        DeckRepository::find_by_id(conn, id)
             .await
             .context(format!("查询牌组 {} 的时候发生数据库错误", id))?
             .ok_or_else(|| anyhow::Error::new(DeckNotFound(id)))
     }
 
     /// 校验和写入共用 SQLite 写事务，避免并发修改使校验失效。
-    pub async fn create(&self, input: &CreateDeck) -> Result<Deck> {
-        let mut tx = self.deck_repo.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let decks = DeckRepository::find_all_on(&mut tx).await?;
+    pub async fn create(conn: &mut SqliteConnection, input: &CreateDeck) -> Result<Deck> {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let decks = DeckRepository::find_all(&mut tx).await?;
         Self::preorder_indices(&decks)?;
         ensure!(
             !input.name.trim().is_empty(),
@@ -76,16 +70,16 @@ impl DeckService {
                 DeckValidationError::ParentNotFolder(parent_id)
             );
         }
-        let deck = DeckRepository::create_on(&mut tx, input).await?;
+        let deck = DeckRepository::create(&mut tx, input).await?;
         tx.commit().await?;
         Ok(deck)
     }
 
     /// 部分更新：合并后校验整棵树，失败时不会写入。
     /// parent_id 为 Some(None) 时移到根目录，为 None 时保持原父节点。
-    pub async fn update(&self, id: i64, input: &UpdateDeck) -> Result<Deck> {
-        let mut tx = self.deck_repo.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let mut decks = DeckRepository::find_all_on(&mut tx).await?;
+    pub async fn update(conn: &mut SqliteConnection, id: i64, input: &UpdateDeck) -> Result<Deck> {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let mut decks = DeckRepository::find_all(&mut tx).await?;
         Self::preorder_indices(&decks)?;
         let deck = decks
             .iter_mut()
@@ -107,15 +101,20 @@ impl DeckService {
         let updated = deck.clone();
         Self::preorder_indices(&decks)
             .map_err(|error| DeckValidationError::InvalidHierarchy(error.to_string()))?;
-        let saved = DeckRepository::update_on(&mut tx, &updated)
+        let saved = DeckRepository::update_returning(&mut tx, &updated)
             .await?
             .ok_or_else(|| anyhow::Error::new(DeckNotFound(id)))?;
         tx.commit().await?;
         Ok(saved)
     }
 
-    pub async fn rename(&self, id: i64, name: impl Into<String>) -> Result<Deck> {
-        self.update(
+    pub async fn rename(
+        conn: &mut SqliteConnection,
+        id: i64,
+        name: impl Into<String>,
+    ) -> Result<Deck> {
+        Self::update(
+            conn,
             id,
             &UpdateDeck {
                 name: Some(name.into()),
@@ -126,8 +125,13 @@ impl DeckService {
     }
 
     /// 移动整个子树；None 表示移到根目录。同级顺序按 ID 排列。
-    pub async fn move_to(&self, id: i64, parent_id: Option<i64>) -> Result<Deck> {
-        self.update(
+    pub async fn move_to(
+        conn: &mut SqliteConnection,
+        id: i64,
+        parent_id: Option<i64>,
+    ) -> Result<Deck> {
+        Self::update(
+            conn,
             id,
             &UpdateDeck {
                 parent_id: Some(parent_id),
@@ -138,9 +142,9 @@ impl DeckService {
     }
 
     /// 删除节点及全部后代，返回删除的 ID，供前端同步移除节点。
-    pub async fn delete_subtree(&self, id: i64) -> Result<Vec<i64>> {
-        let mut tx = self.deck_repo.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let decks = DeckRepository::find_all_on(&mut tx).await?;
+    pub async fn delete_subtree(conn: &mut SqliteConnection, id: i64) -> Result<Vec<i64>> {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let decks = DeckRepository::find_all(&mut tx).await?;
         let preorder = Self::preorder_indices(&decks)?;
         if !decks.iter().any(|deck| deck.id == id) {
             return Err(DeckNotFound(id).into());
@@ -160,7 +164,7 @@ impl DeckService {
         }
         // 分批删除，避免超出 SQLite 的绑定参数数量上限。
         for batch in deleted.chunks(500) {
-            DeckRepository::delete_by_ids_on(&mut tx, batch).await?;
+            DeckRepository::delete_by_ids(&mut tx, batch).await?;
         }
         tx.commit().await?;
         Ok(deleted)

@@ -1,4 +1,4 @@
-use std::{collections::HashSet, sync::Arc};
+use std::collections::HashSet;
 
 use anyhow::{Result, ensure};
 use hypranki_storage::{
@@ -6,6 +6,8 @@ use hypranki_storage::{
     repository::{note::NoteRepository, note_type::NoteTypeRepository},
 };
 use serde::{Deserialize, Serialize};
+
+use sqlx::{Connection, SqliteConnection};
 
 #[derive(Debug, thiserror::Error)]
 pub enum NoteTypeError {
@@ -29,15 +31,9 @@ pub struct UpdateNoteType {
 
 /// 管理笔记类型和字段定义。
 #[derive(Debug, Clone)]
-pub struct NoteTypeService {
-    types: Arc<NoteTypeRepository>,
-}
+pub struct NoteTypeService;
 
 impl NoteTypeService {
-    pub fn new(types: Arc<NoteTypeRepository>) -> Self {
-        Self { types }
-    }
-
     fn validate(name: &str, fields: &[Field]) -> Result<()> {
         ensure!(
             !name.trim().is_empty(),
@@ -69,32 +65,38 @@ impl NoteTypeService {
         Ok(())
     }
 
-    pub async fn create_type(&self, input: &CreateNoteType) -> Result<NoteType> {
+    pub async fn create_type(
+        conn: &mut SqliteConnection,
+        input: &CreateNoteType,
+    ) -> Result<NoteType> {
         Self::validate(&input.name, &input.fields)?;
         let input = CreateNoteType {
             name: input.name.trim().to_owned(),
             fields: input.fields.clone(),
         };
-        self.types.create(&input).await
+        NoteTypeRepository::create(conn, &input).await
     }
 
-    pub async fn get_type(&self, id: i64) -> Result<NoteType> {
+    pub async fn get_type(conn: &mut SqliteConnection, id: i64) -> Result<NoteType> {
         Self::validate_id(id)?;
-        self.types
-            .find_by_id(id)
+        NoteTypeRepository::find_by_id(conn, id)
             .await?
             .ok_or_else(|| NoteTypeError::TypeNotFound(id).into())
     }
 
-    pub async fn list_types(&self) -> Result<Vec<NoteType>> {
-        self.types.find_all().await
+    pub async fn list_types(conn: &mut SqliteConnection) -> Result<Vec<NoteType>> {
+        NoteTypeRepository::find_all(conn).await
     }
 
-    pub async fn update_type(&self, id: i64, input: &UpdateNoteType) -> Result<NoteType> {
+    pub async fn update_type(
+        conn: &mut SqliteConnection,
+        id: i64,
+        input: &UpdateNoteType,
+    ) -> Result<NoteType> {
         Self::validate_id(id)?;
         // 与创建/修改卡片共用 SQLite 写锁，避免检查引用后出现并发写入。
-        let mut tx = self.types.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let mut note_type = NoteTypeRepository::find_by_id_on(&mut tx, id)
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let mut note_type = NoteTypeRepository::find_by_id(&mut tx, id)
             .await?
             .ok_or(NoteTypeError::TypeNotFound(id))?;
         let original = note_type.clone();
@@ -114,26 +116,26 @@ impl NoteTypeService {
             });
         if !same_structure {
             ensure!(
-                !NoteRepository::exists_by_note_type_on(&mut tx, id).await?,
+                !NoteRepository::exists_by_note_type(&mut tx, id).await?,
                 NoteTypeError::TypeInUseForUpdate(id)
             );
         }
-        NoteTypeRepository::update_on(&mut tx, &note_type).await?;
+        NoteTypeRepository::update(&mut tx, &note_type).await?;
         tx.commit().await?;
         Ok(note_type)
     }
 
-    pub async fn delete_type(&self, id: i64) -> Result<()> {
+    pub async fn delete_type(conn: &mut SqliteConnection, id: i64) -> Result<()> {
         Self::validate_id(id)?;
-        let mut tx = self.types.pool().begin_with("BEGIN IMMEDIATE").await?;
-        NoteTypeRepository::find_by_id_on(&mut tx, id)
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        NoteTypeRepository::find_by_id(&mut tx, id)
             .await?
             .ok_or(NoteTypeError::TypeNotFound(id))?;
         ensure!(
-            !NoteRepository::exists_by_note_type_on(&mut tx, id).await?,
+            !NoteRepository::exists_by_note_type(&mut tx, id).await?,
             NoteTypeError::TypeInUseForDelete(id)
         );
-        NoteTypeRepository::delete_by_id_on(&mut tx, id).await?;
+        NoteTypeRepository::delete_by_id(&mut tx, id).await?;
         tx.commit().await?;
         Ok(())
     }

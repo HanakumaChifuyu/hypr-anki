@@ -2,8 +2,6 @@ use anyhow::Result;
 use hypranki_storage::db::pool::SqlitePool;
 use std::path::{Path, PathBuf};
 
-use crate::app::FromRef;
-
 use self::app_config::AppOptions;
 use self::app_logger::AppLogger;
 use self::app_path::AppPath;
@@ -17,18 +15,6 @@ pub struct InfraState {
     sqlite_pool: SqlitePool,
     app_logger: AppLogger,
     app_options: AppOptions,
-}
-
-impl FromRef<InfraState> for AppPath {
-    fn from_ref(input: &InfraState) -> Self {
-        input.app_path.clone()
-    }
-}
-
-impl FromRef<InfraState> for SqlitePool {
-    fn from_ref(input: &InfraState) -> Self {
-        input.sqlite_pool.clone()
-    }
 }
 
 impl InfraState {

@@ -21,23 +21,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/card/due': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** 查询到期卡片 */
-    get: operations['list_due'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/card/list': {
     parameters: {
       query?: never;
@@ -122,74 +105,6 @@ export interface paths {
     head?: never;
     /** 移动卡片 */
     patch: operations['move_card'];
-    trace?: never;
-  };
-  '/card/{id}/reset-memory': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** 重置卡片记忆并保留历史 */
-    post: operations['reset_memory'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/card/{id}/review': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** 提交复习并更新记忆状态 */
-    post: operations['review_card'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/card/{id}/review/preview': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** 预览复习结果（不写入） */
-    post: operations['preview_review'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/card/{id}/reviews': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** 查询卡片复习历史 */
-    get: operations['review_history'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
     trace?: never;
   };
   '/card/{id}/template': {
@@ -426,27 +341,6 @@ export interface components {
        */
       total_pages: number;
     };
-    /** @description 复习历史保留算法版本、权重和前后状态，供重算与训练使用。 */
-    CardReview: {
-      algorithm: string;
-      /** Format: int64 */
-      card_id: number;
-      /** Format: float */
-      desired_retention: number;
-      /** Format: int64 */
-      elapsed_seconds: number;
-      /** Format: int64 */
-      id: number;
-      memory_after: components['schemas']['StoredMemoryState'];
-      memory_before?: components['schemas']['StoredMemoryState'] | null;
-      parameters: number[];
-      /** Format: int64 */
-      rating: number;
-      /** Format: int64 */
-      reviewed_at: number;
-      /** Format: int64 */
-      scheduled_seconds: number;
-    };
     ChangeTemplate: {
       /** Format: int64 */
       template_id: number;
@@ -530,20 +424,6 @@ export interface components {
     RenameDeck: {
       name: string;
     };
-    /** @enum {string} */
-    ReviewAnswer: 'forgot' | 'remembered';
-    ReviewCard: {
-      answer: components['schemas']['ReviewAnswer'];
-    };
-    ReviewResult: {
-      /** Format: int64 */
-      card_id: number;
-      /** Format: int64 */
-      due_at: number;
-      memory_state: components['schemas']['StoredMemoryState'];
-      /** Format: int64 */
-      reviewed_at: number;
-    };
     /** @description 用于持久化的 FSRS-7 状态，不依赖算法库的序列化实现。 */
     StoredMemoryState: {
       /** Format: float */
@@ -604,47 +484,6 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Card'];
-        };
-      };
-      /** @description 参数或业务校验失败 */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 内部服务错误 */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-    };
-  };
-  list_due: {
-    parameters: {
-      query?: {
-        /** @description 返回数量，默认 50 */
-        limit?: number;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description 成功 */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Card'][];
         };
       };
       /** @description 参数或业务校验失败 */
@@ -941,214 +780,6 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Card'];
-        };
-      };
-      /** @description 参数或业务校验失败 */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 卡片不存在 */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 内部服务错误 */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-    };
-  };
-  reset_memory: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description 卡片 ID */
-        id: number;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description 成功 */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Card'];
-        };
-      };
-      /** @description 参数或业务校验失败 */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 卡片不存在 */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 内部服务错误 */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-    };
-  };
-  review_card: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description 卡片 ID */
-        id: number;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ReviewCard'];
-      };
-    };
-    responses: {
-      /** @description 成功 */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ReviewResult'];
-        };
-      };
-      /** @description 参数或业务校验失败 */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 卡片不存在 */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 内部服务错误 */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-    };
-  };
-  preview_review: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description 卡片 ID */
-        id: number;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['ReviewCard'];
-      };
-    };
-    responses: {
-      /** @description 成功 */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ReviewResult'];
-        };
-      };
-      /** @description 参数或业务校验失败 */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 卡片不存在 */
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-      /** @description 内部服务错误 */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardErrorResponse'];
-        };
-      };
-    };
-  };
-  review_history: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        /** @description 卡片 ID */
-        id: number;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description 成功 */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['CardReview'][];
         };
       };
       /** @description 参数或业务校验失败 */
