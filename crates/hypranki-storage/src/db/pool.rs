@@ -36,19 +36,21 @@ impl SqlitePool {
         Ok(Self { inner_pool })
     }
 
-    pub fn inner(&self) -> &Pool<Sqlite> {
-        &self.inner_pool
-    }
-
     /// 使用内嵌迁移初始化数据库结构，并在后续启动时应用新增迁移。
     pub async fn initialize_database(&self) -> Result<()> {
-        MIGRATOR.run(self.inner()).await?;
+        MIGRATOR.run(&self.inner_pool).await?;
         Ok(())
     }
 
     pub async fn migrate(&self, migr_dir: impl AsRef<Path>) -> Result<()> {
         let migrator = sqlx::migrate::Migrator::new(migr_dir.as_ref()).await?;
-        migrator.run(self.inner()).await?;
+        migrator.run(&self.inner_pool).await?;
         Ok(())
     }
+}
+
+pub mod test {
+
+    #[tokio::test]
+    pub async fn test_db_pool_building() {}
 }
