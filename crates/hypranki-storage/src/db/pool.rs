@@ -17,6 +17,7 @@ impl SqlitePool {
         let sqlite_option = SqliteConnectOptions::new()
             .filename(filename)
             .create_if_missing(true)
+            .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(sqlx::sqlite::SqliteSynchronous::Normal)
             .busy_timeout(Duration::from_secs(5));
