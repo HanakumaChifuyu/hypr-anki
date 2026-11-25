@@ -44,44 +44,6 @@ export function Deck() {
 function DeckLayout() {
   const treeRef = usePanelRef();
   const [isTreeCollapsed, setIsTreeCollapsed] = useState(false);
-  // 页面其余区域接住无效投放，避免 HTML5 后端走原生退回动画。
-  const [, fallbackDropRef] = useDrop({ accept: DECK_DRAG_TYPE });
-  const groupRef = React.useCallback(
-    (element: HTMLDivElement | null) => {
-      fallbackDropRef(element);
-    },
-    [fallbackDropRef],
-  );
-
-  const deckContextValue: DeckContextType = {
-    isTreeCollapsed,
-    toggleTree: () => {
-      if (treeRef.current?.isCollapsed()) {
-        treeRef.current.expand();
-      } else {
-        treeRef.current?.collapse();
-      }
-    },
-  };
-  return (
-    <DeckContext.Provider value={deckContextValue}>
-      <Group className="h-full" elementRef={groupRef}>
-        <DeckTree treeRef={treeRef} onCollapsedChange={setIsTreeCollapsed} />
-        <Separator
-          className={` ${!isTreeCollapsed ? 'border-r' : 'border-0'}  border-white/8`}
-        />
-        <DeckContent />
-      </Group>
-    </DeckContext.Provider>
-  );
-}
-function DeckTree({
-  treeRef,
-  onCollapsedChange,
-}: {
-  treeRef: React.RefObject<PanelImperativeHandle | null>;
-  onCollapsedChange: (collapsed: boolean) => void;
-}) {
   const [result, setResult] = useState<DeckNodeTree | Error | null>(null);
   const [attempt, setAttempt] = useState(0);
 
@@ -109,6 +71,72 @@ function DeckTree({
     return () => controller.abort();
   }, [attempt]);
 
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  // 页面其余区域接住无效投放，避免 HTML5 后端走原生退回动画。
+  const [, fallbackDropRef] = useDrop({ accept: DECK_DRAG_TYPE });
+  const groupRef = React.useCallback(
+    (element: HTMLDivElement | null) => {
+      fallbackDropRef(element);
+    },
+    [fallbackDropRef],
+  );
+
+  const deckContextValue: DeckContextType = {
+    isTreeCollapsed,
+    toggleTree: () => {
+      if (treeRef.current?.isCollapsed()) {
+        treeRef.current.expand();
+      } else {
+        treeRef.current?.collapse();
+      }
+    },
+  };
+  const tree = result instanceof DeckNodeTree ? result : undefined;
+  const selected = selectedId === null ? undefined : tree?.getNode(selectedId);
+  const parentId = selected?.data.parent_id;
+
+  return (
+    <DeckContext.Provider value={deckContextValue}>
+      <Group className="h-full" elementRef={groupRef}>
+        <DeckTree
+          treeRef={treeRef}
+          onCollapsedChange={setIsTreeCollapsed}
+          result={result}
+          onRetry={() => {
+            setResult(null);
+            setAttempt((value) => value + 1);
+          }}
+          onMove={setResult}
+          onSelect={setSelectedId}
+        />
+        <Separator
+          className={` ${!isTreeCollapsed ? 'border-r' : 'border-0'}  border-white/8`}
+        />
+        <DeckContent
+          selected={selected}
+          parentName={
+            parentId == null ? undefined : tree?.getNode(parentId)?.data.name
+          }
+        />
+      </Group>
+    </DeckContext.Provider>
+  );
+}
+function DeckTree({
+  treeRef,
+  onCollapsedChange,
+  result,
+  onRetry,
+  onMove,
+  onSelect,
+}: {
+  treeRef: React.RefObject<PanelImperativeHandle | null>;
+  onCollapsedChange: (collapsed: boolean) => void;
+  result: DeckNodeTree | Error | null;
+  onRetry: () => void;
+  onMove: (tree: DeckNodeTree) => void;
+  onSelect: (id: number | null) => void;
+}) {
   return (
     <Panel
       id="deck-tree"
@@ -144,10 +172,7 @@ function DeckTree({
               <button
                 type="button"
                 className="rounded bg-white/5 px-2 py-1 hover:bg-white/10"
-                onClick={() => {
-                  setResult(null);
-                  setAttempt((value) => value + 1);
-                }}
+                onClick={onRetry}
               >
                 重试
               </button>
@@ -157,7 +182,11 @@ function DeckTree({
               暂无牌组
             </p>
           ) : (
-            <DeckTreeView deckNodeTree={result} onMove={setResult} />
+            <DeckTreeView
+              deckNodeTree={result}
+              onMove={onMove}
+              onSelect={onSelect}
+            />
           )}
         </div>
       </div>
@@ -196,9 +225,11 @@ function useDeckDrop(parentId: number | null, enabled = true) {
 function DeckTreeView({
   deckNodeTree,
   onMove,
+  onSelect,
 }: {
   deckNodeTree: DeckNodeTree;
   onMove: (tree: DeckNodeTree) => void;
+  onSelect: (id: number | null) => void;
 }) {
   const dndManager = useDragDropManager();
   const [moving, setMoving] = useState(false);
@@ -270,7 +301,9 @@ function DeckTreeView({
               indent={8}
               rowClassName="rounded-md focus-visible:outline-none
         focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/20"
+              onSelect={([node]) => onSelect(node?.data.data.id ?? null)}
               openByDefault
+              disableMultiSelection
               disableDrag
               disableDrop
               disableEdit
@@ -444,14 +477,25 @@ function DeckNodeRaw({ node, style }: NodeRendererProps<DeckNode>) {
   );
 }
 
-function DeckContent() {
+const deckDateFormat = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'medium',
+  timeStyle: 'medium',
+});
+
+function DeckContent({
+  selected,
+  parentName,
+}: {
+  selected: DeckNode | undefined;
+  parentName: string | undefined;
+}) {
   const deckTreeContext = useContext(DeckContext);
   const isCollapsed = deckTreeContext?.isTreeCollapsed ?? false;
   const label = isCollapsed ? '展开牌组侧栏' : '收起牌组侧栏';
 
   return (
-    <Panel>
-      <div className="flex h-11 items-center px-2">
+    <Panel className="flex flex-col">
+      <div className="flex h-11 shrink-0 items-center border-b border-white/5 px-2">
         <button
           type="button"
           onClick={deckTreeContext?.toggleTree}
@@ -470,22 +514,56 @@ function DeckContent() {
             <path d={isCollapsed ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'} />
           </Icon>
         </button>
+        <h2 className="ml-2 text-xs font-medium text-zinc-300">牌组属性</h2>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-5 sm:px-6">
+        {selected ? (
+          <>
+            <h3 className="mb-4 text-lg font-medium break-words text-zinc-100">
+              {selected.data.name}
+            </h3>
+            <dl className="max-w-xl rounded-md border border-white/8 bg-white/[0.015]">
+              {[
+                ['牌组 ID', selected.data.id],
+                ['类型', selected.folder ? '文件夹' : '普通牌组'],
+                ['上级目录', parentName ?? selected.data.parent_id ?? '根目录'],
+                ['学习配置 ID', selected.data.config_id],
+                [
+                  '创建时间',
+                  deckDateFormat.format(selected.data.created_at * 1000),
+                ],
+                [
+                  '更新时间',
+                  deckDateFormat.format(selected.data.updated_at * 1000),
+                ],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="px-3 py-2.5 text-sm not-last:border-b not-last:border-white/5 sm:grid sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-3"
+                >
+                  <dt className="text-zinc-400">{label}</dt>
+                  <dd className="break-words text-zinc-200">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <p className="text-sm text-zinc-400">选择左侧牌组查看属性</p>
+        )}
       </div>
     </Panel>
   );
 }
 
-type RawDeck = Pick<ApiDeck, 'id' | 'name' | 'parent_id' | 'folder'>;
-
 type DeckNode =
   | {
       readonly folder: true;
-      readonly data: Readonly<Omit<RawDeck, 'folder'>>;
+      readonly data: Readonly<Omit<ApiDeck, 'folder'>>;
       readonly children: DeckNode[];
     }
   | {
       readonly folder: false;
-      readonly data: Readonly<Omit<RawDeck, 'folder'>>;
+      readonly data: Readonly<Omit<ApiDeck, 'folder'>>;
       readonly children?: never;
     };
 
@@ -494,6 +572,10 @@ class DeckNodeTree {
     public root: DeckNode[],
     private nodes: ReadonlyMap<number, DeckNode>,
   ) {}
+
+  getNode(id: number): DeckNode | undefined {
+    return this.nodes.get(id);
+  }
 
   canMove(id: number, parentId: number | null): boolean {
     const node = this.nodes.get(id);
@@ -507,7 +589,7 @@ class DeckNodeTree {
     return true;
   }
 
-  withMovedDeck(deck: RawDeck): DeckNodeTree {
+  withMovedDeck(deck: ApiDeck): DeckNodeTree {
     const decks = Array.from(this.nodes.values(), ({ data, folder }) =>
       data.id === deck.id ? deck : { ...data, folder },
     );
@@ -516,7 +598,7 @@ class DeckNodeTree {
     return DeckNodeTree.buildTree(decks);
   }
 
-  public static buildTree(decks: readonly RawDeck[]): DeckNodeTree {
+  public static buildTree(decks: readonly ApiDeck[]): DeckNodeTree {
     const roots: DeckNode[] = [];
     const nodes = new Map<number, DeckNode>();
 
@@ -546,13 +628,20 @@ class DeckNodeTree {
 if (import.meta.vitest) {
   const { test, expect } = import.meta.vitest;
 
+  function deckRecord(
+    deck: Pick<ApiDeck, 'id' | 'name' | 'folder' | 'parent_id'> &
+      Partial<ApiDeck>,
+  ): ApiDeck {
+    return { config_id: 1, created_at: 10, updated_at: 20, ...deck };
+  }
+
   test('builds unordered records and preserves sibling order', () => {
-    const records: RawDeck[] = [
+    const records = [
       { id: 3, name: 'First deck', parent_id: 1, folder: false },
       { id: 2, name: 'Empty folder', parent_id: 1, folder: true },
       { id: 1, name: 'Root', parent_id: null, folder: true },
       { id: 4, name: 'Root deck', folder: false },
-    ];
+    ].map(deckRecord);
     const tree = DeckNodeTree.buildTree(records);
     expect(tree.root.map((node) => node.data.id)).toEqual([1, 4]);
     const root = tree.root[0];
@@ -569,12 +658,14 @@ if (import.meta.vitest) {
   });
 
   test('accepts only drops that change to a valid parent', () => {
-    const tree = DeckNodeTree.buildTree([
-      { id: 1, name: 'Root', folder: true },
-      { id: 2, name: 'Child folder', parent_id: 1, folder: true },
-      { id: 3, name: 'Child deck', parent_id: 2, folder: false },
-      { id: 4, name: 'Other folder', folder: true },
-    ]);
+    const tree = DeckNodeTree.buildTree(
+      [
+        { id: 1, name: 'Root', folder: true },
+        { id: 2, name: 'Child folder', parent_id: 1, folder: true },
+        { id: 3, name: 'Child deck', parent_id: 2, folder: false },
+        { id: 4, name: 'Other folder', folder: true },
+      ].map(deckRecord),
+    );
 
     expect(tree.canMove(3, 4)).toBe(true);
     expect(tree.canMove(2, null)).toBe(true);
@@ -587,19 +678,30 @@ if (import.meta.vitest) {
   });
 
   test('updates the moved folder and keeps its descendants and sibling order', () => {
-    const tree = DeckNodeTree.buildTree([
-      { id: 1, name: 'Destination', folder: true },
-      { id: 5, name: 'Existing deck', parent_id: 1, folder: false },
-      { id: 2, name: 'Moved folder', folder: true },
-      { id: 3, name: 'Nested deck', parent_id: 2, folder: false },
-    ]);
-    const moved = tree.withMovedDeck({
-      id: 2,
-      name: 'Moved folder',
-      parent_id: 1,
-      folder: true,
-    });
+    const tree = DeckNodeTree.buildTree(
+      [
+        { id: 1, name: 'Destination', folder: true },
+        { id: 5, name: 'Existing deck', parent_id: 1, folder: false },
+        { id: 2, name: 'Moved folder', folder: true },
+        { id: 3, name: 'Nested deck', parent_id: 2, folder: false },
+      ].map(deckRecord),
+    );
+    const moved = tree.withMovedDeck(
+      deckRecord({
+        id: 2,
+        name: 'Moved folder',
+        parent_id: 1,
+        folder: true,
+        updated_at: 30,
+      }),
+    );
 
+    expect(moved.getNode(2)?.data).toMatchObject({
+      parent_id: 1,
+      config_id: 1,
+      created_at: 10,
+      updated_at: 30,
+    });
     expect(moved.root.map((node) => node.data.id)).toEqual([1]);
     const children = moved.root[0].children;
     expect(children?.map((node) => node.data.id)).toEqual([2, 5]);
