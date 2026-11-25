@@ -36,6 +36,7 @@ impl SqlitePool {
         let sqlite_option = SqliteConnectOptions::new()
             .in_memory(true)
             .shared_cache(true)
+            .foreign_keys(true)
             .busy_timeout(Duration::from_secs(5));
 
         Ok(SqlitePoolOptions::new()
