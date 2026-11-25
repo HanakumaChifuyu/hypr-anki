@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use anyhow::Result;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
-use sqlx::{Pool, Sqlite};
+use sqlx::{Pool, Sqlite, SqliteConnection};
 
-static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 #[derive(Debug, Clone)]
 pub struct SqlitePool {
@@ -31,6 +31,21 @@ impl SqlitePool {
             .await?)
     }
 
+    pub async fn init_in_memory_pool() -> Result<Pool<Sqlite>> {
+        let sqlite_option = SqliteConnectOptions::new()
+            .in_memory(true)
+            .shared_cache(true)
+            .busy_timeout(Duration::from_secs(5));
+
+        Ok(SqlitePoolOptions::new()
+            .max_connections(1) // 或保持 min_connections(1)，确保连接不断开
+            .min_connections(1)
+            .idle_timeout(None)
+            .max_lifetime(None)
+            .connect_with(sqlite_option)
+            .await?)
+    }
+
     pub async fn new(filename: impl AsRef<Path>) -> Result<Self> {
         let inner_pool = Self::init_pool(filename).await?;
         Ok(Self { inner_pool })
@@ -47,10 +62,30 @@ impl SqlitePool {
         migrator.run(&self.inner_pool).await?;
         Ok(())
     }
+
+    pub async fn table_exist(conn: &mut SqliteConnection, table_name: &str) -> Result<bool> {
+        Ok(sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
+        )
+        .bind(table_name)
+        .fetch_one(conn)
+        .await?)
+    }
 }
 
+#[cfg(test)]
 pub mod test {
+    use super::{Result, SqlitePool};
 
     #[tokio::test]
-    pub async fn test_db_pool_building() {}
+    pub async fn test_db_pool_building() -> Result<()> {
+        let mem_pool = SqlitePool {
+            inner_pool: SqlitePool::init_in_memory_pool().await?,
+        };
+
+        mem_pool.initialize_database().await?;
+        let mut conn = mem_pool.inner_pool.acquire().await?;
+        assert!(SqlitePool::table_exist(&mut conn, "DECKS").await?);
+        Ok(())
+    }
 }
