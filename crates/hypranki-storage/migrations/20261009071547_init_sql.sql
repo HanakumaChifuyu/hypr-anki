@@ -1,13 +1,37 @@
+CREATE TABLE IF NOT EXISTS DECKCONFIGS (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS FOLDERS (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  parent_id INTEGER REFERENCES FOLDERS (id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  -- 防止自己把 parent_id 设成自己
+  CHECK (
+    parent_id IS NULL
+    OR parent_id <> id
+  )
+);
+
+CREATE INDEX IF NOT EXISTS idx_folders_parent_id ON FOLDERS (parent_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_folders_parent_name_unique ON FOLDERS (COALESCE(parent_id, 0), name);
+
 CREATE TABLE IF NOT EXISTS DECKS (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
-  folder INTEGER NOT NULL DEFAULT 0 CHECK (folder IN (0, 1)),
-  parent_id INTEGER,
+  folder_id INTEGER,
   config_id INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER DEFAULT NULL,
+  CONSTRAINT fk_decks_folder FOREIGN KEY (folder_id) REFERENCES FOLDERS (id) ON DELETE SET NULL,
+  CONSTRAINT fk_decks_config FOREIGN KEY (config_id) REFERENCES DECKCONFIGS (id) ON DELETE RESTRICT
 );
 
-CREATE INDEX IF NOT EXISTS idx_decks_parent_id ON DECKS (parent_id);
+CREATE INDEX IF NOT EXISTS idx_decks_folder_id ON DECKS (folder_id);
 
 CREATE INDEX IF NOT EXISTS idx_decks_config_id ON DECKS (config_id);
