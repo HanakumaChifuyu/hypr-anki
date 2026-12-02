@@ -233,6 +233,30 @@ pub async fn set_delete_by_ids(
     Ok(result.rows_affected())
 }
 
+pub async fn find_children_by_id(
+    conn: &mut SqliteConnection,
+    id: Option<uuid::Uuid>,
+) -> Result<Vec<Folder>> {
+    if let Some(id) = id {
+        return Ok(sqlx::query_as(
+            "SELECT * FROM FOLDERS
+            WHERE parent_id = ? AND deleted_at IS NULL
+            ",
+        )
+        .bind(id)
+        .fetch_all(conn)
+        .await?);
+    } else {
+        return Ok(sqlx::query_as(
+            "SELECT * FROM FOLDERS
+            WHERE parent_id IS NULL AND deleted_at  
+            ",
+        )
+        .fetch_all(conn)
+        .await?);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +294,8 @@ mod tests {
 
         assert_eq!(f1_sub.len(), 4);
         assert_eq!(root_sub.len(), 4);
+        let f1_children = find_children_by_id(&mut conn, Some(f1.id)).await?;
+        assert_eq!(f1_children.len(), 3);
 
         let deleted_vec = vec![f2.id, f3.id, f4.id];
         let deleted_lines = set_delete_by_ids(&mut conn, &deleted_vec, true).await?;
