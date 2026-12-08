@@ -6,21 +6,26 @@ use sqlx::SqliteConnection;
 use crate::models::deck::Deck;
 
 fn now() -> Result<i64> {
-    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64)
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)?
+        .as_millis()
+        .try_into()?)
 }
 
 pub async fn create_deck(
     conn: &mut SqliteConnection,
     name: &str,
-    folder_id: Option<i64>,
-    config_id: i64,
+    folder_id: Option<uuid::Uuid>,
+    config_id: uuid::Uuid,
 ) -> Result<Deck> {
     let now = now()?;
+
     let deck = sqlx::query_as::<_, Deck>(
-        "INSERT INTO DECKS (name, folder_id, config_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         RETURNING id, name, folder_id, config_id, created_at, updated_at,deleted_at",
+        "INSERT INTO DECKS (id, name, folder_id, config_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         RETURNING id, name, folder_id, config_id, created_at, updated_at",
     )
+    .bind(uuid::Uuid::now_v7())
     .bind(name)
     .bind(folder_id)
     .bind(config_id)
@@ -30,4 +35,13 @@ pub async fn create_deck(
     .await?;
 
     Ok(deck)
+}
+
+pub async fn delete_by_id(conn: &mut SqliteConnection, id: uuid::Uuid) -> Result<bool> {
+    Ok(sqlx::query("DELETE FROM DECKS WHERE id = ? ")
+        .bind(id)
+        .execute(conn)
+        .await?
+        .rows_affected()
+        > 0)
 }

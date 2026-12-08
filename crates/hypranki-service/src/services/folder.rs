@@ -35,7 +35,7 @@ pub async fn create_folder(
     if let Some(parent_id) = parent_folder {
         let parent_exist = folder::exist_by_id(&mut tx, parent_id).await?;
         if parent_exist {
-            let folder = folder::create_folder(&mut tx, parent_folder, name).await?;
+            let (folder, _) = folder::create_folder(&mut tx, parent_folder, name).await?;
             tx.commit().await?;
             return Ok(folder);
         }
@@ -45,7 +45,7 @@ pub async fn create_folder(
         }
         .into());
     }
-    let folder = folder::create_folder(&mut tx, parent_folder, name).await?;
+    let (folder, _) = folder::create_folder(&mut tx, parent_folder, name).await?;
     tx.commit().await?;
     Ok(folder)
 }
@@ -57,9 +57,9 @@ pub async fn move_to(
 ) -> Result<Folder> {
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(des_id) = destination {
-        let des_folder = folder::find_folder_by_id(&mut tx, des_id).await?;
+        let des_folder = folder::find_by_id(&mut tx, des_id).await?;
         // 目标节点不能是原来节点的子folder
-        let sub_folder = folder::find_folder_subtree_by_id(&mut tx, Some(id)).await?;
+        let sub_folder = folder::find_subtree_by_id(&mut tx, Some(id)).await?;
         if let Some(f) = sub_folder.iter().find(|f| f.id == des_id) {
             return Err(FolderError::MoveToSubNode {
                 des: f.name.clone(),
@@ -68,7 +68,8 @@ pub async fn move_to(
         }
     };
 
-    let folder = folder::update_folder_by_id(&mut tx, id, None, Some(destination), None).await?;
+    let folder = folder::update_folder_by_id(&mut tx, id, None, Some(destination)).await?;
+    tx.commit().await?;
     Ok(folder)
 }
 
@@ -85,21 +86,21 @@ pub async fn rename_folder(
     name: &str,
 ) -> Result<Folder> {
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-    let folder = folder::find_folder_by_id(&mut tx, id).await?;
+    let folder = folder::find_by_id(&mut tx, id).await?;
     let folder_children = folder::find_children_by_id(&mut tx, folder.parent_id).await?;
     if let Some(duplicate_name_folder) = has_duplicate_name(&folder_children, name) {
         return Err(FolderError::NameHadExist { name: name.into() }.into());
     };
 
-    let folder = folder::update_folder_by_id(&mut tx, id, Some(name), None, None).await?;
+    let folder = folder::update_folder_by_id(&mut tx, id, Some(name), None).await?;
     tx.commit().await?;
     Ok(folder)
 }
 
-pub async fn soft_delete_folder(conn: &mut SqliteConnection, id: uuid::Uuid) -> Result<u64> {
+pub async fn delete_folder(conn: &mut SqliteConnection, id: uuid::Uuid) -> Result<u64> {
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-    let target = folder::find_folder_by_id_with_deleted(&mut tx, id).await?;
-    let folders = folder::find_folder_subtree_by_id(&mut tx, Some(id)).await?;
+    let target = folder::find_by_id(&mut tx, id).await?;
+    let folders = folder::find_subtree_by_id(&mut tx, Some(id)).await?;
 
     todo!()
 }
