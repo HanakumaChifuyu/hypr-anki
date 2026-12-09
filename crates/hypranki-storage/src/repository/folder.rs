@@ -26,29 +26,32 @@ pub enum FolderPayload {
         id: uuid::Uuid,
         name: Option<String>,
         parent_id: Option<Option<uuid::Uuid>>,
+        update_at: i64,
     },
 }
 
 impl FolderPayload {
     /// 将该同步载荷应用到本地数据库（待实现）。
-    pub async fn apply(&self) {
-        // TODO:补充同步时的执行逻辑
-        match self {
+    pub async fn apply(&self, conn: &mut SqliteConnection) -> Result<u64> {
+        Ok(match self {
             FolderPayload::Insert {
                 id,
                 name,
                 parent_folder,
                 created_at,
                 updated_at,
-            } => {}
-            FolderPayload::Delete { id } => {}
-            FolderPayload::DeleteByIds { ids } => {}
+            } => {
+                upsert_folder_row(conn, *id, name, *parent_folder, *created_at, *updated_at).await?
+            }
+            FolderPayload::Delete { id } => delete_by_id(conn, *id).await?.0.into(),
+            FolderPayload::DeleteByIds { ids } => delete_by_ids(conn, ids).await?.0.into(),
             FolderPayload::Update {
                 id,
                 name,
                 parent_id,
-            } => {}
-        }
+                update_at,
+            } => update_folder_raw(conn, *id, name.as_deref(), *parent_id, *update_at).await?,
+        })
     }
 }
 
@@ -57,6 +60,59 @@ fn now() -> Result<i64> {
         .duration_since(UNIX_EPOCH)?
         .as_millis()
         .try_into()?)
+}
+
+async fn upsert_folder_row(
+    conn: &mut SqliteConnection,
+    id: uuid::Uuid,
+    name: &str,
+    parent_folder: Option<uuid::Uuid>,
+    create_at: i64,
+    updated_at: i64,
+) -> Result<u64> {
+    let result = sqlx::query(
+        "INSERT INTO FOLDERS (id, name, parent_id, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+name = excluded.name,
+parent_id = excluded.parent_id,
+updated_at = excluded.updated_at
+WHERE FOLDERS.updated_at <= excluded.updated_at",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(parent_folder)
+    .bind(create_at)
+    .bind(updated_at)
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected())
+}
+
+async fn update_folder_raw(
+    conn: &mut SqliteConnection,
+    id: uuid::Uuid,
+    name: Option<&str>,
+    parent_id: Option<Option<uuid::Uuid>>,
+    updated_at: i64,
+) -> Result<u64> {
+    let mut qb = sqlx::QueryBuilder::<Sqlite>::new("UPDATE FOLDERS SET ");
+
+    let mut sep = qb.separated(", ");
+
+    if let Some(name) = name {
+        sep.push("name = ").push_bind_unseparated(name);
+    };
+
+    if let Some(parent) = parent_id {
+        sep.push("parent_id = ").push_bind_unseparated(parent);
+    };
+
+    sep.push("updated_at = ").push_bind_unseparated(updated_at);
+    qb.push(" WHERE id = ").push_bind(id);
+    qb.push(" AND updated_at <= ").push_bind(updated_at);
+    let folder = qb.build().execute(conn).await?;
+    Ok(folder.rows_affected())
 }
 
 /// 在 `FOLDERS` 表中创建一个文件夹记录，并返回 `(Folder, FolderPayload)`。
@@ -156,7 +212,7 @@ pub async fn update_folder_by_id(
     id: uuid::Uuid,
     name: Option<&str>,
     parent_id: Option<Option<uuid::Uuid>>,
-) -> Result<Folder> {
+) -> Result<(Folder, FolderPayload)> {
     let now = now()?;
     let mut qb = sqlx::QueryBuilder::<Sqlite>::new("UPDATE FOLDERS SET ");
 
@@ -174,7 +230,15 @@ pub async fn update_folder_by_id(
     qb.push(" WHERE id =  ").push_bind(id);
     qb.push(" RETURNING id, name, parent_id, created_at, updated_at");
     let folder = qb.build_query_as::<Folder>().fetch_one(conn).await?;
-    Ok(folder)
+    Ok((
+        folder,
+        FolderPayload::Update {
+            id,
+            name: name.map(str::to_owned),
+            parent_id,
+            update_at: now,
+        },
+    ))
 }
 
 /// 递归查询指定根节点下的所有文件夹子树，按 `depth` 升序、`name` 升序排列。
@@ -295,8 +359,8 @@ mod tests {
         assert_eq!(f1.parent_id, None);
 
         assert!(exist_by_id(&mut conn, f2.id).await?);
-        let f1 = update_folder_by_id(&mut conn, f1.id, Some("语言2"), None).await?;
-        let f1 = update_folder_by_id(&mut conn, f1.id, None, None).await?;
+        let (f1, _) = update_folder_by_id(&mut conn, f1.id, Some("语言2"), None).await?;
+        let (f1, _) = update_folder_by_id(&mut conn, f1.id, None, None).await?;
         assert_eq!(f1.name, "语言2");
 
         let f1_sub = find_subtree_by_id(&mut conn, Some(f1.id)).await?;
@@ -318,6 +382,30 @@ mod tests {
         assert_eq!(deleted_lines, 3);
         assert_eq!(f1_sub.len(), 1);
         assert_eq!(f1_sub[0].id, f1.id);
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_folder_sync() -> Result<()> {
+        let pool = setup_pool().await?;
+        let mut conn = pool.inner_pool.acquire().await?;
+
+        let (f1, f1_sync) = create_folder(&mut conn, None, "语言").await?;
+        delete_by_id(&mut conn, f1.id).await?;
+
+        f1_sync.apply(&mut conn).await?;
+        let f1_2 = find_by_id(&mut conn, f1.id).await?;
+        assert_eq!(f1_2.created_at, f1.created_at);
+        assert_eq!(f1_2.name, f1.name);
+        assert_eq!(f1_2.id, f1.id);
+
+        let (_, f1_update) = update_folder_by_id(&mut conn, f1.id, Some("英语"), None).await?;
+        match &f1_update {
+            FolderPayload::Update { name, .. } => assert_eq!(name.as_deref().unwrap(), "英语"),
+            _ => panic!(),
+        };
+        assert_eq!(f1_update.apply(&mut conn).await?, 1);
 
         Ok(())
     }
