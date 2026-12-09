@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use sqlx::prelude::FromRow;
 
-use crate::repository::folder::FolderPayload;
+use crate::repository::card::CardSyncPayload;
+use crate::repository::card_type::CardTypeSyncPayload;
+use crate::repository::folder::FolderSyncPayload;
 
 #[derive(Debug, Clone, FromRow)]
 pub struct SyncData {
@@ -15,5 +17,7 @@ pub struct SyncData {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
 pub enum SyncPayload {
-    Folder(FolderPayload),
+    Folder(FolderSyncPayload),
+    Card(CardSyncPayload),
+    CardType(CardTypeSyncPayload),
 }
