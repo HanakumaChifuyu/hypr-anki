@@ -8,7 +8,7 @@ use crate::models::folder::Folder;
 
 /// 文件夹变更的同步载荷，用于记录本地写操作并在远端同步时重放。
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum FolderPayload {
+pub enum FolderSyncPayload {
     /// 新增文件夹操作。
     Insert {
         id: uuid::Uuid,
@@ -30,11 +30,11 @@ pub enum FolderPayload {
     },
 }
 
-impl FolderPayload {
+impl FolderSyncPayload {
     /// 将该同步载荷应用到本地数据库（待实现）。
     pub async fn apply(&self, conn: &mut SqliteConnection) -> Result<u64> {
         Ok(match self {
-            FolderPayload::Insert {
+            FolderSyncPayload::Insert {
                 id,
                 name,
                 parent_folder,
@@ -43,9 +43,9 @@ impl FolderPayload {
             } => {
                 upsert_folder_row(conn, *id, name, *parent_folder, *created_at, *updated_at).await?
             }
-            FolderPayload::Delete { id } => delete_by_id(conn, *id).await?.0.into(),
-            FolderPayload::DeleteByIds { ids } => delete_by_ids(conn, ids).await?.0.into(),
-            FolderPayload::Update {
+            FolderSyncPayload::Delete { id } => delete_by_id(conn, *id).await?.0,
+            FolderSyncPayload::DeleteByIds { ids } => delete_by_ids(conn, ids).await?.0,
+            FolderSyncPayload::Update {
                 id,
                 name,
                 parent_id,
@@ -123,7 +123,7 @@ pub async fn create_folder(
     conn: &mut SqliteConnection,
     parent_folder: Option<uuid::Uuid>,
     name: &str,
-) -> Result<(Folder, FolderPayload)> {
+) -> Result<(Folder, FolderSyncPayload)> {
     let now = now()?;
     let uuid = uuid::Uuid::now_v7();
 
@@ -142,7 +142,7 @@ pub async fn create_folder(
 
     Ok((
         folder,
-        FolderPayload::Insert {
+        FolderSyncPayload::Insert {
             id: uuid,
             name: name.into(),
             created_at: now,
@@ -193,13 +193,13 @@ pub async fn exist_by_id(conn: &mut SqliteConnection, id: uuid::Uuid) -> Result<
 pub async fn delete_by_id(
     conn: &mut SqliteConnection,
     id: uuid::Uuid,
-) -> Result<(bool, FolderPayload)> {
+) -> Result<(u64, FolderSyncPayload)> {
     let result = sqlx::query("DELETE FROM FOLDERS WHERE id = ?")
         .bind(id)
         .execute(conn)
         .await?;
 
-    Ok((result.rows_affected() > 0, FolderPayload::Delete { id: id }))
+    Ok((result.rows_affected(), FolderSyncPayload::Delete { id: id }))
 }
 
 /// 按 `id` 部分更新文件夹信息并返回更新后的完整实体。
@@ -212,7 +212,7 @@ pub async fn update_folder_by_id(
     id: uuid::Uuid,
     name: Option<&str>,
     parent_id: Option<Option<uuid::Uuid>>,
-) -> Result<(Folder, FolderPayload)> {
+) -> Result<(Folder, FolderSyncPayload)> {
     let now = now()?;
     let mut qb = sqlx::QueryBuilder::<Sqlite>::new("UPDATE FOLDERS SET ");
 
@@ -232,7 +232,7 @@ pub async fn update_folder_by_id(
     let folder = qb.build_query_as::<Folder>().fetch_one(conn).await?;
     Ok((
         folder,
-        FolderPayload::Update {
+        FolderSyncPayload::Update {
             id,
             name: name.map(str::to_owned),
             parent_id,
@@ -286,9 +286,9 @@ pub async fn find_subtree_by_id(
 pub async fn delete_by_ids(
     conn: &mut SqliteConnection,
     ids: &[uuid::Uuid],
-) -> Result<(u64, FolderPayload)> {
+) -> Result<(u64, FolderSyncPayload)> {
     if ids.is_empty() {
-        return Ok((0, FolderPayload::DeleteByIds { ids: Vec::new() }));
+        return Ok((0, FolderSyncPayload::DeleteByIds { ids: Vec::new() }));
     }
 
     let mut qb = sqlx::QueryBuilder::<Sqlite>::new("DELETE FROM FOLDERS WHERE id IN (");
@@ -301,7 +301,7 @@ pub async fn delete_by_ids(
     let result = qb.build().execute(conn).await?;
     Ok((
         result.rows_affected(),
-        FolderPayload::DeleteByIds { ids: ids.to_vec() },
+        FolderSyncPayload::DeleteByIds { ids: ids.to_vec() },
     ))
 }
 
@@ -402,7 +402,7 @@ mod tests {
 
         let (_, f1_update) = update_folder_by_id(&mut conn, f1.id, Some("英语"), None).await?;
         match &f1_update {
-            FolderPayload::Update { name, .. } => assert_eq!(name.as_deref().unwrap(), "英语"),
+            FolderSyncPayload::Update { name, .. } => assert_eq!(name.as_deref().unwrap(), "英语"),
             _ => panic!(),
         };
         assert_eq!(f1_update.apply(&mut conn).await?, 1);
